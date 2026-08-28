@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HK ICT Tender Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 p-6 min-h-screen">
+    <div class="max-w-6xl mx-auto bg-white shadow-lg rounded-xl p-6">
+        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b pb-4 mb-6 gap-4">
+            <div>
+                <h1 class="text-2xl font-bold text-slate-900">HK ICT Government Tenders</h1>
+                <p class="text-sm text-slate-500">Standalone Browser Client • Live DATA.GOV.HK Feed</p>
+            </div>
+            <button onclick="fetchICTTenders()" id="refresh-btn" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 py-2 rounded-lg transition flex items-center gap-2">
+                <span>Refresh Data</span>
+            </button>
+        </div>
+
+        <div class="bg-blue-50 border-l-4 border-blue-500 p-4 mb-6 rounded text-sm text-blue-900">
+            <strong>Filtering Keywords:</strong> IT, ICT, System, Software, Hardware, Network, Digital, Cyber, Cloud, Telecom, Data
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="w-full border-collapse text-left text-sm">
+                <thead>
+                    <tr class="bg-slate-50 text-slate-600 uppercase text-xs font-bold border-b">
+                        <th class="p-3">Ref / Title</th>
+                        <th class="p-3">Description</th>
+                        <th class="p-3">Post Date</th>
+                        <th class="p-3">Action</th>
+                    </tr>
+                </thead>
+                <tbody id="tender-table-body" class="divide-y divide-slate-100">
+                    <tr>
+                        <td colspan="4" class="text-center p-8 text-slate-400">Loading tenders...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        // Official DATA.GOV.HK RSS Feed URL for GLD Tenders
+        const TARGET_FEED = 'https://www.gld.gov.hk/egazette/english/gazette/tender_notice.xml';
+        // Public CORS proxy to bypass browser security blocks
+        const CORS_PROXY = 'https://api.allorigins.win/raw?url=';
+        
+        // IT/ICT Keywords
+        const ICT_KEYWORDS = ['IT', 'ICT', 'SYSTEM', 'SOFTWARE', 'HARDWARE', 'NETWORK', 'DIGITAL', 'CYBER', 'CLOUD', 'TELECOM', 'DATA', 'COMPUTER'];
+
+        async function fetchICTTenders() {
+            const tbody = document.getElementById('tender-table-body');
+            const btn = document.getElementById('refresh-btn');
+            
+            btn.disabled = true;
+            btn.classList.add('opacity-50');
+            tbody.innerHTML = '<tr><td colspan="4" class="text-center p-8 text-slate-400">Fetching live feed from DATA.GOV.HK...</td></tr>';
+
+            try {
+                // Fetching via CORS Proxy
+                const response = await fetch(CORS_PROXY + encodeURIComponent(TARGET_FEED));
+                
+                if (!response.ok) throw new Error('Network response was not ok');
+                
+                const xmlText = await response.text();
+                const parser = new DOMParser();
+                const xmlDoc = parser.parseFromString(xmlText, "text/xml");
+                
+                const items = xmlDoc.querySelectorAll("item");
+                let matchedTenders = [];
+
+                items.forEach(item => {
+                    const title = item.querySelector("title")?.textContent || "No Title";
+                    const description = item.querySelector("description")?.textContent || "No Description";
+                    const link = item.querySelector("link")?.textContent || "#";
+                    const pubDate = item.querySelector("pubDate")?.textContent || "N/A";
+
+                    // Combine text for matching
+                    const fullContent = (title + " " + description).toUpperCase();
+                    
+                    // Filter for ICT
+                    const isICT = ICT_KEYWORDS.some(kw => fullContent.includes(kw));
+
+                    if (isICT) {
+                        matchedTenders.push({
+                            title: title,
+                            description: cleanHTML(description),
+                            link: link,
+                            postDate: formatDate(pubDate)
+                        });
+                    }
+                });
+
+                renderTable(matchedTenders);
+
+            } catch (error) {
+                console.error(error);
+                tbody.innerHTML = `<tr><td colspan="4" class="text-center p-8 text-red-500">Failed to load tender data. Proxy or source feed might be temporarily unavailable.</td></tr>`;
+            } finally {
+                btn.disabled = false;
+                btn.classList.remove('opacity-50');
+            }
+        }
+
+        function renderTable(tenders) {
+            const tbody = document.getElementById('tender-table-body');
+            
+            if (tenders.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" class="text-center p-8 text-slate-500">No ICT tenders found in the current feed release.</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = tenders.map(t => `
+                <tr class="hover:bg-slate-50 transition">
+                    <td class="p-3 font-semibold text-slate-800 max-w-xs">${t.title}</td>
+                    <td class="p-3 text-slate-600 max-w-md">${t.description}</td>
+                    <td class="p-3 text-slate-500 whitespace-nowrap">${t.postDate}</td>
+                    <td class="p-3 whitespace-nowrap">
+                        <a href="${t.link}" target="_blank" rel="noopener noreferrer" class="bg-blue-50 text-blue-600 hover:bg-blue-100 font-medium px-3 py-1.5 rounded text-xs transition">
+                            View Details ↗
+                        </a>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function cleanHTML(htmlString) {
+            const div = document.createElement("div");
+            div.innerHTML = htmlString;
+            return div.textContent || div.innerText || "";
+        }
+
+        function formatDate(dateStr) {
+            if (dateStr === "N/A") return "N/A";
+            const date = new Date(dateStr);
+            return isNaN(date.getTime()) ? dateStr : date.toLocaleDateString('en-HK', { year: 'numeric', month: 'short', day: 'numeric' });
+        }
+
+        // Auto-run on page launch
+        fetchICTTenders();
+    </script>
+</body>
+</html>
